@@ -25,6 +25,42 @@ def list_images(directory_path: str, file_format: str) -> list:
 
     return images
 
+
+def find_image_index(images: list[str], filename: str) -> int:
+    """
+    Return the index of the image whose stem matches ``filename``.
+
+    Args:
+        images (list[str]): Image paths as returned by ``list_images``.
+        filename (str): Target file stem or name (``.czi`` extension optional).
+
+    Returns:
+        int: Index into ``images`` for the matching file.
+
+    Raises:
+        ValueError: If no match or more than one match is found.
+    """
+    # Do not use Path.stem on the query: dotted stems like AF555.BCAT_AF647.YAP_...
+    # get truncated when no real .czi extension is present.
+    target = Path(filename).name
+    if target.lower().endswith(".czi"):
+        target = target[:-4]
+    matches = [
+        index
+        for index, path in enumerate(images)
+        if Path(path).stem == target
+    ]
+    if not matches:
+        raise ValueError(
+            f"No image matching '{target}' found among {len(images)} files."
+        )
+    if len(matches) > 1:
+        raise ValueError(
+            f"Multiple images matching '{target}' at indices {matches}."
+        )
+    return matches[0]
+
+
 def ensure_output_dir(
     base_output_dir: str | Path,
     input_folder_id: str,

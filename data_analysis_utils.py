@@ -157,6 +157,20 @@ def _extract_csv_analysis_context(per_label_results_csv_path: Path | str) -> tup
         ) from exc
     return input_folder_id, cytoplasm_thickness, nuclei_padding
 
+def _exclude_invalid_ratio_labels(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop labels with zero cytoplasm intensity or non-finite nuclei/cyto ratio."""
+    n_before = len(df)
+    filtered = df[
+        (df["intensity_mean_cyto"] > 0) & np.isfinite(df["nuclei_cyto_ratio"])
+    ].copy()
+    n_excluded = n_before - len(filtered)
+    if n_excluded:
+        print(
+            f"Excluded {n_excluded} labels with zero cytoplasm or non-finite ratio"
+        )
+    return filtered
+
+
 def plot_nuclei_volume_distribution(
     final_df: pd.DataFrame,
     bp_results_directory: Path | str,
@@ -217,7 +231,9 @@ def calculate_technical_replicates_mean_values(
     input_folder_id, cytoplasm_thickness, nuclei_padding = _extract_csv_analysis_context(
         per_label_results_csv_path
     )
-    
+
+    df = _exclude_invalid_ratio_labels(df)
+
     # Group by organoid identifiers and compute per-organoid averages
     grouped_df = df.groupby(
         ["experiment_id", "mouse_id", "treatment_id", "replica_id"]
@@ -228,6 +244,12 @@ def calculate_technical_replicates_mean_values(
         "volume_cyto": "mean",
         "nuclei_cyto_ratio": "mean",
     }).reset_index()
+
+    # Drop any remaining non-finite tech-rep means before save/plot
+    grouped_df = grouped_df[
+        (grouped_df["intensity_mean_cyto"] > 0)
+        & np.isfinite(grouped_df["nuclei_cyto_ratio"])
+    ].reset_index(drop=True)
 
     # Save average results
     if min_max_nuclei_volume is not None:
@@ -311,6 +333,8 @@ def calculate_biological_replicates_mean_values(
         per_label_results_csv_path
     )
 
+    df = _exclude_invalid_ratio_labels(df)
+
     # Group by biological replicate and treatment, compute mean per group
     grouped_df = (
         df
@@ -324,6 +348,12 @@ def calculate_biological_replicates_mean_values(
         })
         .reset_index()
     )
+
+    # Drop any remaining non-finite bio-rep means before save/plot
+    grouped_df = grouped_df[
+        (grouped_df["intensity_mean_cyto"] > 0)
+        & np.isfinite(grouped_df["nuclei_cyto_ratio"])
+    ].reset_index(drop=True)
 
     # Remove rows where 'treatment_id' contains "dmPGE2"
     grouped_df = grouped_df[~grouped_df["treatment_id"].str.contains("dmPGE2", na=False)]
@@ -450,15 +480,15 @@ def calculate_statistical_tests(
     
     # Define comparison groups
     ttest_comparisons = [
-        ("MSN", "BCM"),
-        ("PGE2", "BCM"),
-        ("MSN_60min", "BCM_60min"),
-        ("PGE2_60min", "BCM_60min"),
+        ("ENR", "MSN"),
+        ("ENR", "EP4i_ENR"),
+        ("MSN", "EP4i_MSN"),
+        ("EP4i_ENR", "EP4i_MSN"),
     ]
 
     anova_groups = [
-        (["BCM", "MSN", "PGE2"], "BCM"),
-        (["BCM_60min", "MSN_60min", "PGE2_60min"], "BCM_60min"),
+        (["ENR", "MSN", "EP4i_ENR", "EP4i_MSN"], "ENR"),
+        (["ENR", "MSN", "EP4i_ENR", "EP4i_MSN"], "MSN")
     ]
 
     print(f"==== T-TEST COMPARISONS BETWEEN GROUPS (nuclei_cyto_ratio) ==== for {input_folder_id} ====")
